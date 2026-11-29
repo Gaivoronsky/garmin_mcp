@@ -630,9 +630,11 @@ curl -i http://localhost:8000/mcp
 curl -i -H "Authorization: Bearer $GARMIN_MCP_HTTP_TOKEN" http://localhost:8000/mcp
 ```
 
-Most MCP clients accept custom headers for remote servers (Claude Desktop and
-claude.ai connectors, the MCP Inspector, and the SDK clients all do); put the
-same `Authorization: Bearer …` header there. The comparison is constant-time.
+Most MCP clients accept custom headers for remote servers (Claude Code, the MCP
+Inspector, and the SDK clients all do); put the same `Authorization: Bearer …`
+header there. claude.ai custom connectors only offer request headers to a
+limited set of organizations: for claude.ai, Claude Desktop and the Claude
+mobile apps use [OAuth](#oauth-for-claudeai-claude-desktop-and-mobile) instead. The comparison is constant-time.
 `/healthz` and `/readyz` never require the token, since they only report that
 the process is up and whether the Garmin login finished.
 
@@ -641,6 +643,31 @@ loopback address it prints a warning on stderr that the account is exposed. A
 reverse proxy with its own authentication (nginx, Traefik, Authelia, etc.)
 remains a fine alternative; the token is the small, built-in option for the
 common self-hosted case.
+
+#### OAuth for claude.ai, Claude Desktop and mobile
+
+Custom connectors in claude.ai, Claude Desktop and the Claude mobile apps reach
+the server from Anthropic's cloud and sign in with OAuth. Set a password and
+the public HTTPS origin, and the server acts as its own single-user OAuth 2.1
+authorization server (PKCE, dynamic client registration, rotating refresh
+tokens):
+
+- `GARMIN_MCP_OAUTH_PASSWORD` (or `GARMIN_MCP_OAUTH_PASSWORD_FILE`): the password you type on the sign-in page when a client connects. At least 12 characters; generate one with `openssl rand -base64 24`.
+- `GARMIN_MCP_PUBLIC_URL`: the origin clients use, e.g. `https://garmin.example.com` (no path; `http://` is accepted for `localhost` only).
+- `GARMIN_MCP_OAUTH_STATE`: where registered clients and issued tokens are stored (default `~/.garmin-mcp/oauth_state.json`). Tokens are stored as SHA-256 digests. Keep it on a persistent volume, or every restart asks you to sign in again.
+
+```bash
+export GARMIN_MCP_OAUTH_PASSWORD="$(openssl rand -base64 24)"
+GARMIN_MCP_TRANSPORT=streamable-http GARMIN_MCP_STATELESS_HTTP=true \
+  GARMIN_MCP_PUBLIC_URL=https://garmin.example.com garmin-mcp
+```
+
+Then add `https://garmin.example.com/mcp` as a custom connector. Claude opens
+`/oauth/login`, you enter the password once, and the client keeps a token it
+refreshes on its own. Five wrong passwords lock the form for a minute, doubling
+up to an hour. `GARMIN_MCP_OAUTH_PASSWORD` and `GARMIN_MCP_HTTP_TOKEN` are
+mutually exclusive. The server must sit behind a TLS-terminating reverse proxy;
+[deploy/](deploy/) has a ready Docker Compose setup with Caddy.
 
 ### Garmin Connect China (garmin.cn)
 

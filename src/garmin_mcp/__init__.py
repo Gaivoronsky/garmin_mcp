@@ -777,12 +777,20 @@ def main():
     #   GARMIN_MCP_HOST      - bind address for HTTP transports (default 127.0.0.1)
     #   GARMIN_MCP_PORT      - bind port for HTTP transports (default 8000)
     #   GARMIN_MCP_STATELESS_HTTP - true to run streamable-http without sessions
+    #   GARMIN_MCP_OAUTH_PASSWORD + GARMIN_MCP_PUBLIC_URL - OAuth (see oauth.py)
     try:
         email, password = load_credentials()
         profile_tools = _resolve_tool_profile()
         enabled_tools, disabled_tools = _resolve_tool_filters()
         transport, http_host, http_port = _parse_transport_config()
         stateless_http = _resolve_stateless_http()
+        oauth_config = None
+        if transport != "stdio":
+            from garmin_mcp import oauth
+
+            oauth_config = oauth.resolve_oauth_config(
+                _read_secret_env("GARMIN_MCP_OAUTH_PASSWORD")
+            )
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
         sys.exit(1)
@@ -817,11 +825,43 @@ def main():
 
     # Create the MCP app, wrapped so the env-var filter can drop tools.
     # host/port only matter for the HTTP transports; stdio ignores them.
+    fastmcp_options = {}
+    oauth_provider = None
+    if oauth_config is not None:
+        # Single-user OAuth (see oauth.py): what claude.ai, Claude Desktop and
+        # the mobile apps use to reach a remote server.
+        from mcp.server.auth.settings import (
+            AuthSettings,
+            ClientRegistrationOptions,
+            RevocationOptions,
+        )
+        from mcp.server.transport_security import TransportSecuritySettings
+
+        oauth_provider = oauth.SinglePasswordOAuthProvider(oauth_config)
+        mcp_path = "/sse" if transport == "sse" else "/mcp"
+        fastmcp_options = {
+            "auth_server_provider": oauth_provider,
+            "auth": AuthSettings(
+                issuer_url=oauth_config.public_url,
+                resource_server_url=f"{oauth_config.public_url}{mcp_path}",
+                client_registration_options=ClientRegistrationOptions(enabled=True),
+                revocation_options=RevocationOptions(enabled=True),
+            ),
+            # FastMCP turns on Host-header (DNS rebinding) checks whenever it
+            # binds to loopback, which rejects every request a reverse proxy
+            # forwards under the public hostname. Those checks protect an
+            # unauthenticated local server from a browser; here every request
+            # must carry an OAuth token a rebinding page cannot obtain.
+            "transport_security": TransportSecuritySettings(
+                enable_dns_rebinding_protection=False
+            ),
+        }
     fastmcp = FastMCP(
         "Garmin Connect v1.0",
         host=http_host,
         port=http_port,
         stateless_http=stateless_http,
+        **fastmcp_options,
     )
     app = _ToolFilter(fastmcp, enabled_tools, disabled_tools, profile_tools)
     if profile_tools is not None:
@@ -897,7 +937,15 @@ def main():
         from garmin_mcp import http_auth
 
         http_token = http_auth.resolve_http_token()
-        if http_token:
+        if oauth_provider is not None:
+            oauth.install_login_route(fastmcp, oauth_provider)
+            print(
+                f"OAuth enabled: clients connect to {oauth_config.public_url}"
+                f"{mcp_path} and sign in with GARMIN_MCP_OAUTH_PASSWORD; "
+                "/healthz and /readyz stay open.",
+                file=sys.stderr,
+            )
+        elif http_token:
             http_auth.install_http_bearer_auth(fastmcp, http_token)
             print(
                 "HTTP requests must send 'Authorization: Bearer <GARMIN_MCP_HTTP_TOKEN>'; "

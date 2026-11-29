@@ -34,3 +34,7 @@ build/
 docs/
 playground/
 scratch/
+
+# Deployment state (Garmin tokens, OAuth state, .env) never belongs in an image
+deploy/data/
+deploy/.env

@@ -2,7 +2,7 @@
 
 ## Overview
 
-This is a Model Context Protocol (MCP) server that connects to Garmin Connect and exposes fitness and health data to Claude and other MCP-compatible clients. The server provides 122 tools organized into 15 functional modules.
+This is a Model Context Protocol (MCP) server that connects to Garmin Connect and exposes fitness and health data to Claude and other MCP-compatible clients. The server provides 157 tools organized into 16 functional modules.
 
 ## Critical: Garmin API Integration
 
@@ -52,7 +52,9 @@ src/garmin_mcp/
 ├── devices.py                  # Device information
 ├── gear_management.py          # Gear tracking
 ├── health_wellness.py          # Health metrics (steps, HR, sleep, etc.)
+├── http_auth.py                # Static bearer token for the HTTP transports
 ├── nutrition.py                # Nutrition and food logging
+├── oauth.py                    # Single-user OAuth server for remote clients (claude.ai)
 ├── token_utils.py              # OAuth token management utilities
 ├── training.py                 # Training and performance metrics
 ├── user_profile.py             # User account information
@@ -286,7 +288,7 @@ Check logs at:
 ## Key Dependencies
 
 - `garminconnect==0.3.2` - Garmin Connect API wrapper
-- `mcp>=1.23.0` - Model Context Protocol SDK
+- `mcp>=1.28.1,<2` - Model Context Protocol SDK
 - `fitparse>=1.2.0` - FIT file parsing for activity analysis
 - `python-dotenv==1.2.2` - Environment variable management
 - `requests==2.33.0` - HTTP client

@@ -1,0 +1,50 @@
+# Remote deployment: the MCP server behind Caddy, which obtains and renews the
+# HTTPS certificate. See deploy/README.md. Run from this directory:
+#   docker compose up -d --build
+services:
+  garmin-mcp:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      GARMIN_MCP_TRANSPORT: streamable-http
+      # Reachable from the Caddy container only: no port is published.
+      GARMIN_MCP_HOST: 0.0.0.0
+      # No server-side sessions to expire between conversations.
+      GARMIN_MCP_STATELESS_HTTP: "true"
+      GARMIN_MCP_PUBLIC_URL: https://${GARMIN_MCP_DOMAIN:?set GARMIN_MCP_DOMAIN in .env}
+      GARMIN_MCP_OAUTH_PASSWORD: ${GARMIN_MCP_OAUTH_PASSWORD:?set GARMIN_MCP_OAUTH_PASSWORD in .env}
+      GARMIN_MCP_OAUTH_STATE: /data/oauth/oauth_state.json
+      GARMIN_TOOL_PROFILE: ${GARMIN_TOOL_PROFILE:-all}
+    volumes:
+      # Garmin tokens created by garmin-mcp-auth; the server rewrites them on refresh.
+      - ./data/garminconnect:/root/.garminconnect
+      - ./data/oauth:/data/oauth
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - garmin-mcp
+    environment:
+      GARMIN_MCP_DOMAIN: ${GARMIN_MCP_DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  caddy-data:
+  caddy-config:

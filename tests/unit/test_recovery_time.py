@@ -102,7 +102,8 @@ def test_collect_falls_back_to_decayed_activity_recovery():
             }
         ],
     )
-    curated = _collect_recovery_time(client, "2026-09-12", now=now)
+    # "Today" is the server-local date, which is not 2026-09-12 in every zone.
+    curated = _collect_recovery_time(client, now.astimezone().date().isoformat(), now=now)
     assert curated["source"] == "recent_activity"
     assert curated["remaining_hours"] == 2.0
     assert curated["activity_id"] == 42
@@ -181,5 +182,7 @@ def test_collect_surfaces_activity_failure_after_empty_readiness():
     client.get_training_readiness.return_value = []
     client.get_morning_training_readiness.return_value = None
     client.get_activities.side_effect = Exception("activity request failed")
+    now = datetime(2026, 9, 12, 18, tzinfo=timezone.utc)
     with pytest.raises(RuntimeError, match="activity request failed"):
-        _collect_recovery_time(client, "2026-09-12", now=datetime(2026, 9, 12, 18, tzinfo=timezone.utc))
+        # "Today" is the server-local date, which is not 2026-09-12 in every zone.
+        _collect_recovery_time(client, now.astimezone().date().isoformat(), now=now)

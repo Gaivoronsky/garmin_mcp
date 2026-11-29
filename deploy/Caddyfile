@@ -1,0 +1,6 @@
+{$GARMIN_MCP_DOMAIN} {
+	reverse_proxy garmin-mcp:8000 {
+		# MCP responses can be event streams: forward them as they are written.
+		flush_interval -1
+	}
+}
